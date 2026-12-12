@@ -1,0 +1,18 @@
+{
+  "name": "dsh-context-guard",
+  "version": "0.1.0",
+  "description": "Reject high-risk shell requests and oversized DSH tool results with explicit feedback.",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": ["src", "locale", "cordis.patch.yml"],
+  "engines": { "node": ">=24.9", "dsh": ">=0.2.2-rc.5 <0.3.0" },
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
+  "scripts": { "test": "node --test test/*.test.js", "test:dsh": "node integration/dsh.js", "test:pwsh": "node integration/pwsh.js" },
+  "repository": "github:Joe-zhouman/dsh-context-guard",
+  "license": "UNLICENSED"
+}
