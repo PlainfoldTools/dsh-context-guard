@@ -6,9 +6,9 @@ function setup(config) {
   let guard;
   let postExecute;
   const ctx = {
-    tools: { guard(value) { guard = value; } },
+    get() {}, tools: { register() {}, guard(value) { guard = value; } },
     on(event, listener) {
-      assert.equal(event, 'tools/post-execute');
+      if (event === 'agent/pre-step') return;
       postExecute = listener;
     },
   };
@@ -41,7 +41,7 @@ test('preflight can be disabled and tools can be allowlisted', () => {
   assert.equal(setup().guard({ name: 'other', arguments: { command: 'git log' } }), undefined);
 });
 
-test('oversized output blocks without exposing tool content or delegating', async () => {
+test('oversized output blocks without exposing tool content when storage is unavailable', async () => {
   const { postExecute } = setup({ maxBytes: 4 });
   let delegated = false;
   const decision = await postExecute(
@@ -52,10 +52,10 @@ test('oversized output blocks without exposing tool content or delegating', asyn
   assert.equal(decision.kind, 'block');
   assert.equal(decision.info.code, 'CONTEXT_GUARD_BLOCKED');
   assert.match(decision.feedback[0].text, /Tool ran/i);
-  assert.match(decision.feedback[0].text, /at least 13 bytes/i);
+  assert.match(decision.feedback[0].text, /missing session/i);
   assert.match(decision.feedback[0].text, /Do not retry/i);
   assert.doesNotMatch(decision.feedback[0].text, /secret-output/);
-  assert.equal(delegated, false);
+  assert.equal(delegated, true);
 });
 
 test('in-limit output delegates and returns the downstream decision unchanged', async () => {
@@ -116,7 +116,7 @@ test('oversized failure text never claims that the tool ran', async () => {
   const { postExecute } = setup({ maxLines: 1 });
   const decision = await postExecute({ name: 'grep' }, {
     isError: true, content: [{ type: 'text', text: 'private\nstack' }],
-  }, assert.fail);
+  }, async () => ({ kind: 'accept' }));
   assert.match(decision.feedback[0].text, /may have been attempted/);
   assert.doesNotMatch(decision.feedback[0].text, /private|stack/);
 });

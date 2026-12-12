@@ -1,7 +1,7 @@
 {
   "name": "dsh-context-guard",
-  "version": "0.1.0",
-  "description": "Reject high-risk shell requests and oversized DSH tool results with explicit feedback.",
+  "version": "0.2.0",
+  "description": "Refuse risky shell commands and inspect oversized results saved by DSH.",
   "type": "module",
   "main": "./src/index.js",
   "exports": {

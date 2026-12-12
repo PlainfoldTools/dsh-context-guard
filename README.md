@@ -1,18 +1,21 @@
 # DSH Context Guard
 
-在 DSH 工具调用中拒绝高风险请求，或拦下已经产生的超限文本。插件只返回拒绝理由和缩小查询范围的建议，不改写命令、不执行替代命令、不自动重试，也不返回截断预览。未超限的结果交还给 DSH 原有策略。
+DSH 的工具输出保护插件。高风险 Shell 请求会在运行前被拒绝。其他工具返回的文本若超过预算，插件通过 DSH 的 `spillStore` 保存全文，模型收到文件位置、回读 ID 和统计信息。插件不会改写命令、自动重试或在通知中附带原文预览。
 
-## 为什么只查一行也要检查
+## 示例
 
-`Get-Content sample.txt | Select-Object -Index 1` 只取第二行，但该行可能是一整段压缩代码。若它有 10,014 个 UTF-8 字节，默认配置会让工具得到如下反馈，原文不会随错误返回。
+`Get-Content sample.txt | Select-Object -Index 1` 只取第二行，但这一行可能超过一万字节。v0.2.0 会保留成功状态，并向模型返回类似下面的通知。
 
-> Tool ran. Its result was blocked. Reason: one output line exceeded the 4096 byte limit (at least 10014 bytes). A line count alone cannot bound width. Select specific fields or a short byte range. Do not retry automatically. Check for side effects first.
-
-下一次可以明确请求字段、长度或短片段。对写入、构建、部署等有副作用的操作，先确认前一次的实际状态。
+```text
+[CONTEXT_GUARD_OVERFLOW] Tool ran successfully. Exceeded maxLineBytes (4096).
+10016 bytes, 1 line, longest line 10014 bytes, ~2512 tokens.
+Full text saved to "…/session-…/…-context-guard.txt"
+Use inspect_output with id="…" and action="info", "lines", "search", "tail" or "slice". Do not repeat the original call.
+```
 
 ## 安装
 
-已在 DeepSeek Harness `0.2.2-rc.5`、Node.js 24 和 Windows PowerShell 7 环境验证。以下示例使用独立 profile。要让日常使用的应用生效，请把 `guard-test` 换成该应用实际使用的 profile 名并重启应用。使用 DSH 源码时，在 DSH 根目录把 `dsh` 换成 `pnpm dsh`。
+已在 DeepSeek Harness `0.2.2-rc.5`、Node.js 24 和 Windows 上的 PowerShell 7 环境验证。以下示例使用独立 profile。要让日常使用的应用生效，请把 `guard-test` 换成该应用实际使用的 profile 名并重启应用。使用 DSH 源码时，在 DSH 根目录把 `dsh` 换成 `pnpm dsh`。
 
 ```powershell
 git clone https://github.com/Joe-zhouman/dsh-context-guard.git
@@ -22,24 +25,33 @@ dsh --profile guard-test --dump-config | Select-String context-guard
 
 本地安装链接到克隆目录，无需构建或安装运行时依赖。卸载用 `dsh plugin --profile guard-test remove dsh-context-guard`。
 
-## 两个拦截点
+## 执行流程
 
-1. `ctx.tools.guard` 检查 `bash` 和 `pwsh` 的 `command`。命中时返回 `CONTEXT_GUARD_DENIED`，工具本体没有运行。它只看命令字符串，不读取文件、不启动探测进程。DSH 的审批可能在此前发生。
-2. `tools/post-execute` 检查各工具已渲染的文本块。超限返回 `kind: block` 和 `CONTEXT_GUARD_BLOCKED`，让 DSH 用简短错误替代整份结果。若原结果是错误，提示会保留执行状态的不确定性。自己的执行前拒绝不会被再次拦截。
+1. `ctx.tools.guard` 检查 `bash` 和 `pwsh` 的命令字符串。命中 [预检规则](src/preflight.js) 时返回 `CONTEXT_GUARD_DENIED`，不探测文件、不执行命令。规则覆盖直接读取压缩 JS、CSS、源映射、JSONL 和 NDJSON，部分只限制行数的读取，无数量限制的 Git 历史和递归文件转储。预检可能误判小文件，可单独关闭。
+2. `tools/post-execute` 先尊重后续策略的拒绝或替换，再检查工具返回的文本。单行、总字节、总行数、单次或单轮估算 token 任一超限，就用 DSH 的 `spillStore.saveText` 保存按顺序拼接的原始文本块。默认本地后端在系统临时目录创建私有的 `dsh-spill-*/session-*/`。相同会话再次收到完全相同的文本时，优先复用校验通过的文件。
+3. 插件只替换模型可见的文本，保留成功或失败状态及非文本块。DSH 仍持有原始程序返回值、错误和元数据。缺少会话、存储不可用或配额耗尽时返回 `CONTEXT_GUARD_BLOCKED`，不回退到输出全文。此时原工具可能已经产生副作用。
 
-| 场景 | 处理 | 建议 |
-| --- | --- | --- |
-| `cat bundle.min.js`、`Get-Content events.jsonl` | 执行前拒绝 | 选取字段或明确限定字节范围 |
-| `sed -n '42p' events.jsonl`、`head -n 1 app.min.js` | 执行前拒绝 | 同时限制行宽 |
-| `git log --all`、`rg --files \| xargs cat` | 执行前拒绝 | 给出提交数、文件范围或计数 |
-| 普通文件的异常长行、Base64、单行 JSON | 结果超限时拦截 | 查长度、指定字段或片段 |
-| 递归搜索、目录清单、测试日志、堆栈、补丁、MCP 文本 | 结果超限时拦截 | 限定路径，先看统计，分批查询 |
+## 按需回读
 
-预检是启发式规则，可能拒绝小文件。文件后缀包括 `.min.js`、`.min.css`、`.map`、`.jsonl` 和 `.ndjson`。只识别 [规则中列出的写法](src/preflight.js)。重定向、多行脚本和多数管道只检查结果。类似 [RTK](https://github.com/rtk-ai/rtk) 的常见高输出场景在这里用于提示用户主动缩小范围。
+`inspect_output` 只接受当前会话的输出 ID，不接受任意路径。例如查看第 100 至 120 行，每行最多显示 160 个 Unicode 码点。
+
+```json
+{"id":"通知中的 ID","action":"lines","startLine":100,"endLine":120,"maxColumns":160}
+```
+
+| action | 参数与含义 |
+| --- | --- |
+| `info` | 行数、字符数、UTF-8 字节数、最长行字节数 |
+| `lines` | `startLine` 和 `endLine` 从 1 开始，含两端 |
+| `tail` | `count` 指定末尾行数 |
+| `search` | `query` 区分大小写，按字面量匹配整行中的子串 |
+| `slice` | `start` 从 0 开始，`length` 按 Unicode 码点计数，适合单行 JSON |
+
+`lines`、`tail` 和 `search` 可显式指定 `maxColumns`，省略处标注 `[elided]`。回读前核对文件身份、长度和 SHA-256。回读本身超限会被拒绝，不再转存。对直接引用已登记路径的 read、grep、bash 和 pwsh 也有防重复处理，无法识别所有路径别名和脚本间接读取。
 
 ## 配置
 
-在 `$DSH_HOME/profiles/<profile>/cordis.patch.yml` 中按 id 覆盖插件行。下面展示默认配置。
+在 `$DSH_HOME/profiles/<profile>/cordis.patch.yml` 中按 id 覆盖配置。以下为默认值。
 
 ```yaml
 - id: context-guard
@@ -49,16 +61,24 @@ dsh --profile guard-test --dump-config | Select-String context-guard
     maxLineBytes: 4096
     maxBytes: 24576
     maxLines: 400
+    maxTokens: 6000
+    maxTurnTokens: 16000
+    maxSessionBytes: 268435456
+    maxGlobalBytes: 1073741824
+    ttlHours: 24
     # tools: [bash, pwsh, read, grep, glob]
 ```
 
-省略 `tools` 时检查所有工具的结果。设置后只有列出的名称参与两阶段检查，空数组关闭全部检查。设置 `preflight: false` 可以只按实际结果判断。预算必须是正安全整数，等于阈值时放行。未知键和无效配置会在加载时报错。
+省略 `tools` 时检查所有工具的文本，包括 MCP。指定列表后只检查列出的工具，专用回读工具始终受限。关闭 `preflight` 可只按实际结果判断。预算为正安全整数，等于阈值时放行。UTF-8 总量包括换行符，行宽不含换行符。CRLF、CR、LF 各算一次换行，末尾换行不增加空行。
 
-[计量逻辑](src/budget.js) 将同一结果的文本块按顺序连接，按 UTF-8 计算。总量包括换行符，行宽不含换行符。CRLF、CR 和 LF 都算一次换行，末尾换行不增加空行。总量先检查，遇到超限即可提前退出，因此提示给出下界。
+单轮按 `agent/pre-step` 的会话和轮次累计，覆盖同轮不同步骤和并行调用。使用 DSH 的 `tokenMeter.estimateMessage`，精简配置缺少该服务时按相同的文本密度估算。它是近似值，并非模型精确分词。超限后仍需返回短通知，因此该阈值不能硬性限制整轮请求的 token 总数。预算耗尽时下一轮再回读。
 
-## 保护范围
+## 存储与限制
 
-每次工具返回单独计量，无法限制多次小调用累积的上下文。只检查当前钩子收到的文本，不覆盖图片、工具参数、额外上下文或后续插件另行注入的内容。上游工具可能已自行截断或保存输出。插件不能防止进程产生大量数据，也无法撤销副作用。它不替代沙箱、权限检查或 DSH 自身的上下文管理。
+- 默认单会话 256 MiB、插件实例合计 1 GiB。并行写入先预留配额，超额拒绝新写入。24 小时后在下一次保存或回读时清理本实例登记且校验通过的过期文件。
+- 插件重载或进程重启后，内存中的 ID 和配额记录失效。旧文件若仍存在，可按通知路径用 DSH 原有工具限量查看。跨进程启动清理由 DSH 的 `spill-local.cleanupPeriodDays` 管理，默认 30 天。插件不修改共享后端配置。24 小时和 1 GiB 都不构成跨进程保证。
+- 需要提供本地绝对文件路径的 DSH 存储后端。文件可能包含敏感信息。回读时会在内存中读取并校验整个文件，返回给模型的部分受预算限制。
+- 只覆盖当前钩子实际收到的文本，不恢复上游已经截断的内容。图片、额外上下文、其他策略替换的程序值及 PTC 内部程序消费的原始值不受此文本预算限制。DSH 自身的转存策略仍可独立生效。
 
 ## 验证
 
@@ -69,4 +89,4 @@ npm run test:dsh -- D:/Github/dsh
 npm run test:pwsh -- D:/Github/dsh
 ```
 
-第一项检查真实 DSH 工具注册表、受控工具的调用次数、结果和卸载。第二项通过 DSH 启动真实 pwsh，在临时目录读取短行和超长行。两项都无需模型密钥。
+第一项检查真实 DSH 工具注册表、受控工具的调用次数、结果和卸载。第二项通过 DSH 启动真实 pwsh，同时加载 DSH 的转存后端、转存策略和 token 计量服务，核对多行、长行、完整文件、失败状态及回读。两项都无需模型密钥。
