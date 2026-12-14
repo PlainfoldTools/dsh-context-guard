@@ -1,24 +1,16 @@
 /** Exercise the built DSH registry without a provider, credentials or user profile. */
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import * as guard from '../src/index.js';
+import { workspace } from './load.js';
 
-const root = resolve(process.argv[2] ?? '../dsh', 'packages/core/tools/package.json');
-const fromTools = createRequire(root);
-const load = name => import(pathToFileURL(fromTools.resolve('@deepseek-ai/' + name)));
+const { load } = workspace(process.argv[2]);
 const { Context } = await load('cordis');
-const { default: SystemPrompt } = await load('dsh-system-prompt');
-const { default: Tools } = await load('dsh-tools');
-const Native = await load('dsh-tool-executor-native');
+const { mountAgentLoopTestDependencies } = await load('dsh-agent-loop-testkit');
 const { executeToolFixture } = await load('dsh-tool-testkit');
 
 const ctx = new Context();
 try {
-  await ctx.plugin(SystemPrompt, {});
-  await ctx.plugin(Tools);
-  await ctx.plugin(Native);
+  await mountAgentLoopTestDependencies(ctx);
   const calls = [];
   const long = 'private-marker' + '字'.repeat(3000);
   ctx.tools.register({

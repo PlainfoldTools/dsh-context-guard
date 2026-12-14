@@ -1,38 +1,33 @@
 /** Use a real PowerShell process to read a single long line through DSH. */
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { join } from 'node:path';
 import * as guard from '../src/index.js';
+import { workspace } from './load.js';
 
-const root = resolve(process.argv[2] ?? '../dsh', 'packages/shell/tool-pwsh/package.json');
-const require = createRequire(root);
-const load = name => import(pathToFileURL(require.resolve('@deepseek-ai/' + name)));
+const { load } = workspace(process.argv[2]);
 const { Context } = await load('cordis');
+const { provideWorkingDirectoryFixture } = await load('dsh-agent-loop-testkit');
 const { executeToolFixture } = await load('dsh-tool-testkit');
+
 const ctx = new Context();
 const cwd = await mkdtemp(join(tmpdir(), 'context-guard-'));
 const file = join(cwd, 'sample.txt');
 try {
   await writeFile(file, 'short\nprivate-marker' + 'x'.repeat(10000) + '\n');
-  (await load('dsh-agent-loop-testkit')).provideWorkingDirectoryFixture(ctx);
-  for (const module of ['dsh-system-prompt', 'dsh-tools', 'dsh-tool-executor-native',
-    'dsh-jobs-local', 'dsh-tool-jobs', 'dsh-subprocess-local', 'dsh-shell-env']) {
+  provideWorkingDirectoryFixture(ctx);
+  for (const module of ['dsh-session-data-persisted', 'dsh-session-projection', 'dsh-system-prompt',
+    'dsh-tools', 'dsh-tool-registry-native', 'dsh-jobs-local', 'dsh-tool-jobs',
+    'dsh-subprocess-local', 'dsh-shell-env']) {
     const entry = await load(module);
     await ctx.plugin(entry.default ?? entry);
   }
   await ctx.plugin((await load('dsh-pwsh-local')).PwshLocalExecutor, { timeoutMs: 20000, graceMs: 200 });
   await ctx.plugin(await load('dsh-tool-pwsh'), { promoteOnTimeout: false });
-  const spill = resolve(process.argv[2] ?? '../dsh', 'packages/spill');
-  const local = await import(pathToFileURL(join(spill, 'spill-local/lib/index.js')));
-  const policy = await import(pathToFileURL(join(spill, 'spill-policy/lib/index.js')));
-  await ctx.plugin(local.default, { root: join(cwd, 'spill'), cleanupPeriodDays: 0 });
-  await ctx.plugin((await load('dsh-session-projection')).default);
-  const meter = await import(pathToFileURL(resolve(spill, '../llm/token-meter/lib/index.js')));
-  await ctx.plugin(meter.default);
-  await ctx.plugin(policy, { maxInlineTokens: 12500 });
+  await ctx.plugin((await load('dsh-spill-local')).default, { root: join(cwd, 'spill'), cleanupPeriodDays: 0 });
+  await ctx.plugin((await load('dsh-token-meter')).default);
+  await ctx.plugin(await load('dsh-spill-policy'), { maxInlineTokens: 12500 });
   await ctx.plugin(guard, {});
   let id = 0;
   const run = command => executeToolFixture(ctx, {
