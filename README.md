@@ -15,10 +15,10 @@ Use inspect_output with id="…" and action="info", "lines", "search", "tail" or
 
 ## 安装
 
-已在 DeepSeek Harness `0.2.2-rc.5`、Node.js 24 和 Windows 上的 PowerShell 7 环境验证。以下示例使用独立 profile。要让日常使用的应用生效，请把 `guard-test` 换成该应用实际使用的 profile 名并重启应用。使用 DSH 源码时，在 DSH 根目录把 `dsh` 换成 `pnpm dsh`。
+已在 DeepSeek Harness `0.3.0-rc.1`、Node.js 24 和 Windows 上的 PowerShell 7 环境验证；`engines.dsh` 仍覆盖 0.2 线（`0.2.2-rc.5` 起），该线本次未复测。以下示例使用独立 profile。要让日常使用的应用生效，请把 `guard-test` 换成该应用实际使用的 profile 名并重启应用。使用 DSH 源码时，在 DSH 根目录把 `dsh` 换成 `pnpm dsh`。
 
 ```powershell
-git clone https://github.com/Joe-zhouman/dsh-context-guard.git
+git clone https://github.com/PlainfoldTools/dsh-context-guard.git
 dsh plugin --profile guard-test add ./dsh-context-guard
 dsh --profile guard-test --dump-config | Select-String context-guard
 ```
@@ -82,11 +82,11 @@ dsh --profile guard-test --dump-config | Select-String context-guard
 
 ## 验证
 
-在本仓库运行 `npm test`。集成检查需要已构建的 DSH 源码树，默认位于同级的 `../dsh`。也可显式传路径。
+在本仓库运行 `npm test`。集成检查需要已构建的 DSH 源码树，默认位于同级的 `../dsh`。也可显式传路径。脚本按该检出里每个包的 `package.json` 解析模块，而不是靠某一个包的 `node_modules`：0.3.0 起没有单个包依赖全部被挂载的模块。
 
 ```powershell
 npm run test:dsh -- D:/Github/dsh
 npm run test:pwsh -- D:/Github/dsh
 ```
 
-第一项检查真实 DSH 工具注册表、受控工具的调用次数、结果和卸载。第二项通过 DSH 启动真实 pwsh，同时加载 DSH 的转存后端、转存策略和 token 计量服务，核对多行、长行、完整文件、失败状态及回读。两项都无需模型密钥。
+第一项通过 DSH 的测试装置挂载真实工具注册表，检查受控工具的调用次数、结果和卸载。第二项通过 DSH 启动真实 pwsh，同时加载 DSH 的转存后端、转存策略和 token 计量服务，核对多行、长行、完整文件、失败状态及回读。两项都无需模型密钥。

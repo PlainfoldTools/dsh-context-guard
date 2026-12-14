@@ -10,9 +10,9 @@
     "./locale/*.json": "./locale/*.json"
   },
   "files": ["src", "locale", "cordis.patch.yml"],
-  "engines": { "node": ">=24.9", "dsh": ">=0.2.2-rc.5 <0.3.0" },
+  "engines": { "node": ">=24.9", "dsh": ">=0.2.2-rc.5 <0.4.0" },
   "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
   "scripts": { "test": "node --test test/*.test.js", "test:dsh": "node integration/dsh.js", "test:pwsh": "node integration/pwsh.js" },
-  "repository": "github:Joe-zhouman/dsh-context-guard",
+  "repository": "github:PlainfoldTools/dsh-context-guard",
   "license": "UNLICENSED"
 }
