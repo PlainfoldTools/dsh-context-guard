@@ -137,14 +137,14 @@ export function apply(ctx, config = {}) {
         'Not the raw tool result. context-guard did not return an excerpt;',
         `this request would exceed ${exceeded} (${options[exceeded]}).`,
         'Narrow the request or continue in a later turn.',
-      ], message));
+      ], message, options.maxLineBytes));
     }
     const status = result.isError ? 'Tool reported an error. Execution may have been attempted.' : 'Tool ran successfully.';
     const store = ctx.get('spillStore');
     const failed = reason => block(envelope([
       'Not the raw tool result. The tool output could not be shown or saved;',
       'the message below is a context-guard notice.',
-    ], `${status} Output exceeded ${exceeded} (${options[exceeded]}). Full text unavailable: ${reason}. Do not retry automatically. Check side effects first.`));
+    ], `${status} Output exceeded ${exceeded} (${options[exceeded]}). Full text unavailable: ${reason}. Do not retry automatically. Check side effects first.`, options.maxLineBytes));
     if (!owner || !store) return failed('missing session or DSH spill storage');
     const text = blocks.map(block => block.text).join('');
     let saved;
@@ -168,7 +168,7 @@ export function apply(ctx, config = {}) {
       `Not the raw tool result. The tool output exceeded ${exceeded} (${options[exceeded]});`,
       'the text below is a context-guard notice, not the original output.',
       'Use inspect_output with the ID below to read the saved text.',
-    ], notice) }];
+    ], notice, options.maxLineBytes) }];
     if (turn) turn.used += estimate(ctx, exec, replacement, result.isError);
     return { ...decision, content: [...replacement, ...content.filter(block => block.type !== 'text')] };
   });

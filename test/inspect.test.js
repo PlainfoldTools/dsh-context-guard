@@ -47,11 +47,47 @@ test('lines replaces an oversized line with a marker and wraps it in a warning e
     markerEnvelope('1: ok\n2: [line omitted: 500 bytes exceeds the 180-byte line limit; use lines with maxColumns or slice with start/length]\n3: fine'));
 });
 
-test('search markers include the match codepoint', () => {
+test('search markers report a slice-usable offset over the whole text', () => {
   const long = 'a'.repeat(20) + 'query' + 'b'.repeat(400);
   const text = `first\n${long}\nquery end`;
   assert.equal(inspect(text, { action: 'search', query: 'query' }, Infinity, 200),
-    markerEnvelope('2: [line omitted: 425 bytes exceeds the 200-byte line limit; match at codepoint 20; use lines with maxColumns or slice with start/length]\n3: query end'));
+    markerEnvelope('2: [line omitted: 425 bytes exceeds the 200-byte line limit; match at slice.start 26; use lines with maxColumns or slice with start/length]\n3: query end'));
+  assert.equal(inspect(text, { action: 'slice', start: 26, length: 5 }), 'query');
+});
+
+test('search offsets are text-wide across CRLF and multibyte lines within a 128-byte line limit', () => {
+  const text = '中文\r\n' + 'a'.repeat(200) + 'query';
+  const result = inspect(text, { action: 'search', query: 'query' }, Infinity, 128);
+  for (const line of result.split('\n')) assert.ok(Buffer.byteLength(line) <= 128, line);
+  assert.match(result, /match at slice\.start 204/);
+  assert.equal(inspect(text, { action: 'slice', start: 204, length: 5 }), 'query');
+});
+
+test('omission markers shrink to the configured line limit and keep the slice offset', () => {
+  const text = 'aa\n' + 'x'.repeat(500) + 'query';
+  const result = inspect(text, { action: 'search', query: 'query' }, Infinity, 64);
+  for (const line of result.split('\n')) assert.ok(Buffer.byteLength(line) <= 64, line);
+  assert.match(result, /match at slice\.start 503/);
+  assert.equal(inspect(text, { action: 'slice', start: 503, length: 5 }), 'query');
+});
+
+test('an omitted line still fits when the marker must be shortened heavily', () => {
+  const text = 'head\n' + 'x'.repeat(500);
+  const result = inspect(text, { action: 'lines', startLine: 1, endLine: 2 }, Infinity, 48);
+  for (const line of result.split('\n')) assert.ok(Buffer.byteLength(line) <= 48, line);
+  assert.match(result, /line omitted: 500 bytes/);
+});
+
+test('envelope bytes and lines are reserved in the result budget', () => {
+  const text = 'ok\n' + 'x'.repeat(500) + '\nfine';
+  const args = { action: 'lines', startLine: 1, endLine: 3 };
+  const result = inspect(text, args, Infinity, 200);
+  const bytes = Buffer.byteLength(result);
+  assert.equal(inspect(text, args, bytes, 200), result);
+  assert.throws(() => inspect(text, args, bytes - 1, 200), /byte limit/);
+  const lines = result.split('\n').length;
+  assert.equal(inspect(text, args, Infinity, 200, lines), result);
+  assert.throws(() => inspect(text, args, Infinity, 200, lines - 1), /line limit/);
 });
 
 test('maxColumns still shortens an oversized line when the rendering fits', () => {
@@ -76,4 +112,5 @@ test('invalid inputs fail with concise RangeErrors without echoing supplied text
     assert.throws(() => inspect(text, args, maxBytes), error => error instanceof RangeError && !error.message.includes('secret-value'));
   }
   assert.throws(() => inspect('secret-value', { action: 'info' }, Infinity, -1), RangeError);
+  assert.throws(() => inspect('secret-value', { action: 'info' }, Infinity, Infinity, -1), RangeError);
 });

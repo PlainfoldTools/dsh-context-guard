@@ -47,7 +47,7 @@ dsh --profile guard-test --dump-config | Select-String context-guard
 | `search` | `query` 区分大小写，按字面量匹配整行中的子串 |
 | `slice` | `start` 从 0 开始，`length` 按 Unicode 码点计数，适合单行 JSON |
 
-`lines`、`tail` 和 `search` 可显式指定 `maxColumns`，省略处标注 `[elided]`。渲染后超过 `maxLineBytes` 的行替换为 `[line omitted: …]` 标记（含原字节数和 search 的命中码点），其余行照常返回；`slice` 产生过宽行时报错。回读前核对文件身份、长度和 SHA-256。回读的总字节或总行数超限仍会被拒绝，不再转存。对直接引用已登记路径的 read、grep、bash 和 pwsh 也有防重复处理，无法识别所有路径别名和脚本间接读取。
+`lines`、`tail` 和 `search` 可显式指定 `maxColumns`，省略处标注 `[elided]`。渲染后超过 `maxLineBytes` 的行替换为 `[line omitted: …]` 标记（含原字节数和 search 命中的全文码点偏移，可直接用作 `slice.start`；标记按 `maxLineBytes` 自动缩短以容纳），其余行照常返回；`slice` 产生过宽行时报错。带信封的结果先扣除信封的字节和行数再计算正文预算，信封警告也按 `maxLineBytes` 折行。回读前核对文件身份、长度和 SHA-256。回读的总字节或总行数超限仍会被拒绝，不再转存。对直接引用已登记路径的 read、grep、bash 和 pwsh 也有防重复处理，无法识别所有路径别名和脚本间接读取。
 
 ## 配置
 
