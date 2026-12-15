@@ -40,6 +40,8 @@ test('preserves remote failure status and writes all text blocks without returni
   assert.equal(result.kind, 'accept');
   assert.equal(result.content[1], image);
   const notice = result.content[0].text;
+  assert.match(notice, /^\[CONTEXT_GUARD_WARNING\]\n/);
+  assert.match(notice, /<\/guarded_output>$/);
   assert.match(notice, /reported an error/);
   assert.match(notice, /3 lines/);
   assert.doesNotMatch(notice, /private/);
@@ -72,6 +74,19 @@ test('uses the meter and avoids duplicating exact outputs and oversized file rea
   const shell = await call('different', { name: 'pwsh', arguments: { command: 'Get-Content ' + writes[0].locator } });
   assert.equal(shell.kind, 'block');
   assert.equal(writes.length, 1);
+});
+
+test('inspect_output returns a marker for wide lines instead of a block', async t => {
+  const { call, tool, agent } = await fixture(t, { maxLineBytes: 200 });
+  const blocked = await call('x'.repeat(500));
+  const id = blocked.content[0].text.match(/id="([^"]+)"/)[1];
+  const signal = new AbortController().signal;
+  const marked = await tool.execute({ id, action: 'lines', startLine: 1, endLine: 1 }, { agent, signal });
+  assert.match(marked, /^\[CONTEXT_GUARD_WARNING\]\n/);
+  assert.match(marked, /<guarded_output>\n1: \[line omitted: 500 bytes exceeds the 200-byte line limit/);
+  assert.match(marked, /<\/guarded_output>$/);
+  const narrowed = await tool.execute({ id, action: 'lines', startLine: 1, endLine: 1, maxColumns: 20 }, { agent, signal });
+  assert.equal(narrowed, `1: ${'x'.repeat(20)}… [elided]`);
 });
 
 test('never exposes text or exception messages on storage failure, or undoes other policies', async t => {

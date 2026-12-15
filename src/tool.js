@@ -6,7 +6,7 @@ export const toolName = 'inspect_output';
 export function inspector(catalog, options) {
   return {
     name: toolName,
-    description: 'Inspect a saved tool result from this session. Use info, lines (startLine/endLine inclusive, 1-based), tail (count), search (literal query), or slice (start, length in Unicode code points, 0-based). Set maxColumns to explicitly shorten each returned line.',
+    description: 'Inspect a saved tool result from this session. Use info, lines (startLine/endLine inclusive, 1-based), tail (count), search (literal query), or slice (start, length in Unicode code points, 0-based). Set maxColumns to explicitly shorten each returned line. A line wider than the configured limit is replaced with a marker naming its byte size, plus the match codepoint for search.',
     parameters: {
       type: 'object',
       required: ['id', 'action'],
@@ -35,7 +35,7 @@ export function inspector(catalog, options) {
       }
       exec.signal.throwIfAborted();
       if (text === undefined) throw new Error('Output unavailable, expired or changed. Use a current ID from this session.');
-      return inspect(text, args, options.maxBytes);
+      return inspect(text, args, options.maxBytes, options.maxLineBytes);
     },
   };
 }

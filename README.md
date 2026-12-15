@@ -29,7 +29,7 @@ dsh --profile guard-test --dump-config | Select-String context-guard
 
 1. `ctx.tools.guard` 检查 `bash` 和 `pwsh` 的命令字符串。命中 [预检规则](src/preflight.js) 时返回 `CONTEXT_GUARD_DENIED`，不探测文件、不执行命令。规则覆盖直接读取压缩 JS、CSS、源映射、JSONL 和 NDJSON，部分只限制行数的读取，无数量限制的 Git 历史和递归文件转储。预检可能误判小文件，可单独关闭。
 2. `tools/post-execute` 先尊重后续策略的拒绝或替换，再检查工具返回的文本。单行、总字节、总行数、单次或单轮估算 token 任一超限，就用 DSH 的 `spillStore.saveText` 保存按顺序拼接的原始文本块。默认本地后端在系统临时目录创建私有的 `dsh-spill-*/session-*/`。相同会话再次收到完全相同的文本时，优先复用校验通过的文件。
-3. 插件只替换模型可见的文本，保留成功或失败状态及非文本块。DSH 仍持有原始程序返回值、错误和元数据。缺少会话、存储不可用或配额耗尽时返回 `CONTEXT_GUARD_BLOCKED`，不回退到输出全文。此时原工具可能已经产生副作用。
+3. 插件只替换模型可见的文本，保留成功或失败状态及非文本块。被替换或带标记的结果包在 `[CONTEXT_GUARD_WARNING]`…`[/CONTEXT_GUARD_WARNING]` 和 `<guarded_output>`…`</guarded_output>` 信封里，先说明它不是工具的原始结果；未改动的输出不加信封。DSH 仍持有原始程序返回值、错误和元数据。缺少会话、存储不可用或配额耗尽时返回 `CONTEXT_GUARD_BLOCKED`，不回退到输出全文。此时原工具可能已经产生副作用。
 
 ## 按需回读
 
@@ -47,7 +47,7 @@ dsh --profile guard-test --dump-config | Select-String context-guard
 | `search` | `query` 区分大小写，按字面量匹配整行中的子串 |
 | `slice` | `start` 从 0 开始，`length` 按 Unicode 码点计数，适合单行 JSON |
 
-`lines`、`tail` 和 `search` 可显式指定 `maxColumns`，省略处标注 `[elided]`。回读前核对文件身份、长度和 SHA-256。回读本身超限会被拒绝，不再转存。对直接引用已登记路径的 read、grep、bash 和 pwsh 也有防重复处理，无法识别所有路径别名和脚本间接读取。
+`lines`、`tail` 和 `search` 可显式指定 `maxColumns`，省略处标注 `[elided]`。渲染后超过 `maxLineBytes` 的行替换为 `[line omitted: …]` 标记（含原字节数和 search 的命中码点），其余行照常返回；`slice` 产生过宽行时报错。回读前核对文件身份、长度和 SHA-256。回读的总字节或总行数超限仍会被拒绝，不再转存。对直接引用已登记路径的 read、grep、bash 和 pwsh 也有防重复处理，无法识别所有路径别名和脚本间接读取。
 
 ## 配置
 
@@ -69,7 +69,7 @@ dsh --profile guard-test --dump-config | Select-String context-guard
     # tools: [bash, pwsh, read, grep, glob]
 ```
 
-省略 `tools` 时检查所有工具的文本，包括 MCP。指定列表后只检查列出的工具，专用回读工具始终受限。关闭 `preflight` 可只按实际结果判断。预算为正安全整数，等于阈值时放行。UTF-8 总量包括换行符，行宽不含换行符。CRLF、CR、LF 各算一次换行，末尾换行不增加空行。
+省略 `tools` 时检查所有工具的文本，包括 MCP。指定列表后只检查列出的工具，专用回读工具始终受限。关闭 `preflight` 可只按实际结果判断。预算为正安全整数，等于阈值时放行。UTF-8 总量包括换行符，行宽按渲染后的行（含行号前缀）计算，不含换行符。CRLF、CR、LF 各算一次换行，末尾换行不增加空行。
 
 单轮按 `agent/pre-step` 的会话和轮次累计，覆盖同轮不同步骤和并行调用。使用 DSH 的 `tokenMeter.estimateMessage`，精简配置缺少该服务时按相同的文本密度估算。它是近似值，并非模型精确分词。超限后仍需返回短通知，因此该阈值不能硬性限制整轮请求的 token 总数。预算耗尽时下一轮再回读。
 

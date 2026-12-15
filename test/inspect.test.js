@@ -30,6 +30,40 @@ test('search returns complete matching lines and marks elision when requested', 
   assert.equal(inspect('nothing', { action: 'search', query: 'x' }), 'No matching lines.');
 });
 
+const markerEnvelope = body => [
+  '[CONTEXT_GUARD_WARNING]',
+  'Not the raw tool result. Line numbers and [line omitted: ...] markers',
+  'were added by context-guard; omitted lines are not shown.',
+  'Use lines with maxColumns or slice to narrow the view.',
+  '[/CONTEXT_GUARD_WARNING]',
+  '<guarded_output>',
+  body,
+  '</guarded_output>',
+].join('\n');
+
+test('lines replaces an oversized line with a marker and wraps it in a warning envelope', () => {
+  const text = 'ok\n' + 'x'.repeat(500) + '\nfine';
+  assert.equal(inspect(text, { action: 'lines', startLine: 1, endLine: 3 }, Infinity, 180),
+    markerEnvelope('1: ok\n2: [line omitted: 500 bytes exceeds the 180-byte line limit; use lines with maxColumns or slice with start/length]\n3: fine'));
+});
+
+test('search markers include the match codepoint', () => {
+  const long = 'a'.repeat(20) + 'query' + 'b'.repeat(400);
+  const text = `first\n${long}\nquery end`;
+  assert.equal(inspect(text, { action: 'search', query: 'query' }, Infinity, 200),
+    markerEnvelope('2: [line omitted: 425 bytes exceeds the 200-byte line limit; match at codepoint 20; use lines with maxColumns or slice with start/length]\n3: query end'));
+});
+
+test('maxColumns still shortens an oversized line when the rendering fits', () => {
+  assert.equal(inspect('x'.repeat(500), { action: 'lines', startLine: 1, endLine: 1, maxColumns: 10 }, Infinity, 180),
+    '1: xxxxxxxxxx… [elided]');
+});
+
+test('slice rejects a result line wider than the line limit', () => {
+  assert.throws(() => inspect('x'.repeat(500), { action: 'slice', start: 0, length: 400 }, Infinity, 180),
+    /line wider than the 180-byte line limit/);
+});
+
 test('invalid inputs fail with concise RangeErrors without echoing supplied text', () => {
   for (const [text, args, maxBytes] of [
     [42, { action: 'info' }],
@@ -41,4 +75,5 @@ test('invalid inputs fail with concise RangeErrors without echoing supplied text
   ]) {
     assert.throws(() => inspect(text, args, maxBytes), error => error instanceof RangeError && !error.message.includes('secret-value'));
   }
+  assert.throws(() => inspect('secret-value', { action: 'info' }, Infinity, -1), RangeError);
 });

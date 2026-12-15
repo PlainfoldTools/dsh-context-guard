@@ -53,8 +53,11 @@ try {
   });
   const slice = await inspect({ action: 'slice', start: 0, length: 14 });
   assert.equal(slice.content[0].text, 'private-marker');
-  const refused = await inspect({ action: 'lines', startLine: 1, endLine: 1 });
-  assert.equal(refused.error?.info?.code, 'CONTEXT_GUARD_BLOCKED');
+  const marked = await inspect({ action: 'lines', startLine: 1, endLine: 1 });
+  assert.equal(marked.isError, false);
+  assert.match(marked.content[0].text, /<guarded_output>\n1: \[line omitted: 10014 bytes exceeds the 4096-byte line limit/);
+  const narrowed = await inspect({ action: 'lines', startLine: 1, endLine: 1, maxColumns: 20 });
+  assert.equal(narrowed.content[0].text, '1: private-markerxxxxxx… [elided]');
   const many = await run('1..401');
   assert.match(many.content[0].text, /maxLines/);
   const large = await run("1..200 | ForEach-Object { 'y' * 320 }");

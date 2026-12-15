@@ -1,4 +1,5 @@
 import { createCatalog } from './catalog.js';
+import { envelope } from './envelope.js';
 import { inspector, toolName } from './tool.js';
 import { measure } from './budget.js';
 import { preflight } from './preflight.js';
@@ -129,13 +130,21 @@ export function apply(ctx, config = {}) {
     const shellRead = owner && ['bash', 'pwsh'].includes(exec.name)
       && catalog.references(owner, exec.arguments?.command);
     if (exec.name === toolName || savedRead || shellRead) {
-      return block(exceeded === 'maxTurnTokens'
+      const message = exceeded === 'maxTurnTokens'
         ? 'Turn text budget exhausted. Continue inspection in a later turn.'
-        : 'Excerpt too large. Request fewer lines, set maxColumns or use a smaller slice. No new file created.');
+        : 'Excerpt too large. Request fewer lines, set maxColumns or use a smaller slice. No new file created.';
+      return block(envelope([
+        'Not the raw tool result. context-guard did not return an excerpt;',
+        `this request would exceed ${exceeded} (${options[exceeded]}).`,
+        'Narrow the request or continue in a later turn.',
+      ], message));
     }
     const status = result.isError ? 'Tool reported an error. Execution may have been attempted.' : 'Tool ran successfully.';
     const store = ctx.get('spillStore');
-    const failed = reason => block(`${status} Output exceeded ${exceeded} (${options[exceeded]}). Full text unavailable: ${reason}. Do not retry automatically. Check side effects first.`);
+    const failed = reason => block(envelope([
+      'Not the raw tool result. The tool output could not be shown or saved;',
+      'the message below is a context-guard notice.',
+    ], `${status} Output exceeded ${exceeded} (${options[exceeded]}). Full text unavailable: ${reason}. Do not retry automatically. Check side effects first.`));
     if (!owner || !store) return failed('missing session or DSH spill storage');
     const text = blocks.map(block => block.text).join('');
     let saved;
@@ -155,7 +164,11 @@ export function apply(ctx, config = {}) {
       `Use inspect_output with id="${saved.id}" and action="info", "lines", "search", "tail" or "slice". Do not repeat the original call.`,
       ...(exceeded === 'maxTurnTokens' ? ['Turn budget exhausted. Inspect in a later turn.'] : []),
     ].join('\n');
-    const replacement = [{ type: 'text', text: notice }];
+    const replacement = [{ type: 'text', text: envelope([
+      `Not the raw tool result. The tool output exceeded ${exceeded} (${options[exceeded]});`,
+      'the text below is a context-guard notice, not the original output.',
+      'Use inspect_output with the ID below to read the saved text.',
+    ], notice) }];
     if (turn) turn.used += estimate(ctx, exec, replacement, result.isError);
     return { ...decision, content: [...replacement, ...content.filter(block => block.type !== 'text')] };
   });
